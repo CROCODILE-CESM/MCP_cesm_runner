@@ -6,7 +6,7 @@ from pathlib import Path
 
 def _case_check(case_dir: str) -> Path | str:
     case = Path(case_dir).expanduser()
-    if not (case / "CaseStatus").exists():
+    if not (case / "env_case.xml").exists():
         return f"ERROR: {case_dir} does not look like a CESM case"
     return case
 

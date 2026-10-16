@@ -7,13 +7,16 @@ Deployment paths (pair with CrocoDash MCP for case creation):
     Build takes 10–30 min on a compute node via PBS.
 
   PATH B — HPC + container, no queue (fast iteration, Derecho):
-    build_sandbox  (one-time, ~1hr)
-    start_container(scratch_dir=...) → run_case_in_container(container, bundle_dir)
-    Full setup+build+run inside Apptainer; no queue wait.
+    build_sandbox  (one-time: submits a ~1hr PBS job and returns its job id)
+    bundle_case (CrocoDash MCP) → start_container(scratch_dir=...)
+    → run_case_in_container(container, bundle_dir)
+    Full setup+build+run inside Apptainer; no queue wait. The container only
+    runs ubuntu-latest cases, so case_setup/case_build/case_submit refuse
+    container= for a host case (machine=derecho) -- bundle it instead.
 
   PATH C — Laptop + container (Podman), no queue:
     start_container(inputdata_dir=...) → run_case_in_container(container, bundle_dir)
-    Pulls ghcr.io/crocodile-cesm/crocontainer:latest-amd64 automatically.
+    Pulls ghcr.io/crocodile-cesm/crocontainer:latest automatically.
 
 run_case_in_container is the single call for PATH B and C:
   it copies the bundle → /workspace/bundle/ and runs run_case.sh end-to-end.
@@ -21,6 +24,7 @@ run_case_in_container is the single call for PATH B and C:
 
 from fastmcp import FastMCP
 
+from cesm_runner_mcp.resources import register_resources
 from cesm_runner_mcp.tools.inspect import list_cases, get_case_status, check_input_data
 from cesm_runner_mcp.tools.lifecycle import case_setup, case_build, case_submit
 from cesm_runner_mcp.tools.config import xmlquery, xmlchange, preview_run
@@ -59,6 +63,8 @@ mcp.add_tool(run_case_in_container)
 mcp.add_tool(container_exec)
 mcp.add_tool(stop_container)
 mcp.add_tool(list_containers)
+
+register_resources(mcp)
 
 
 def main():

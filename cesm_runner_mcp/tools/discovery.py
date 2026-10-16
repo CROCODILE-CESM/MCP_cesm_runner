@@ -8,7 +8,7 @@ def list_compsets(cesmroot: str, filter: str = "") -> str:
     """
     List available compsets in a CESM installation.
 
-    cesmroot: path to the CESM installation (e.g. ~/work/installs/cesm3_maddd_new)
+    cesmroot: path to the CESM installation (e.g. ~/work/installs/CESM_crocodash)
     filter: optional substring to filter compset names (e.g. 'MOM6', 'NYF', 'JRA')
 
     Uses the CIME query_config script. Returns long-name compsets and their aliases.

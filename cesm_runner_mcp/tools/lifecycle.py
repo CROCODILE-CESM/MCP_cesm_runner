@@ -3,7 +3,8 @@
 import subprocess
 from pathlib import Path
 
-from .container import container_exec
+from .case_xml import case_xml_vars
+from .container import CONTAINER_MACHINES, container_exec
 
 
 def _run_case_script(
@@ -14,13 +15,26 @@ def _run_case_script(
     container: str = "",
 ) -> str:
     case = Path(case_dir).expanduser()
-    if not (case / "CaseStatus").exists():
-        return f"ERROR: {case_dir} does not look like a CESM case"
-
     cmd_str = f"./{script}" + (" " + " ".join(extra_args) if extra_args else "")
 
     if container:
+        # A case not visible on the host was made inside the container (e.g.
+        # /workspace/case), so it is already for the container's machine.
+        if (case / "env_case.xml").exists():
+            mach = case_xml_vars(case_dir, ["MACH"]).get("MACH")
+            if mach not in CONTAINER_MACHINES:
+                return (
+                    f"ERROR: {case_dir} is a case for machine '{mach}', but "
+                    f"crocontainer only runs cases for {', '.join(CONTAINER_MACHINES)}: "
+                    f"'{mach}' modules, compilers and Macros don't exist inside it. "
+                    "Bundle the case with bundle_case (CrocoDash MCP), then run it with "
+                    "run_case_in_container, which forks it for ubuntu-latest in the "
+                    "container. Or drop container= to run it on the host."
+                )
         return container_exec(container, str(case), cmd_str)
+
+    if not (case / "env_case.xml").exists():
+        return f"ERROR: {case_dir} does not look like a CESM case"
 
     result = subprocess.run(
         [f"./{script}"] + (extra_args or []),
@@ -41,7 +55,10 @@ def case_setup(case_dir: str, clean: bool = False, container: str = "") -> str:
 
     Generates namelists, batch scripts, and env_mach_specific.xml.
     Pass clean=True to run './case.setup --clean'.
-    Pass container=<session_name> to run inside a crocontainer session (see start_container).
+    Pass container=<session_name> to run inside a crocontainer session (see
+    start_container) -- only for cases made for the container's machine
+    (ubuntu-latest), e.g. one run_case_in_container created. For a host case
+    use bundle_case (CrocoDash MCP) → run_case_in_container instead.
     Must be run before case_build.
     """
     args = ["--clean"] if clean else []
@@ -57,12 +74,13 @@ def case_build(
     """
     Compile a CESM case (./case.build).
 
-    Pass container=<session_name> to compile inside a crocontainer session — this is
-    the recommended path for fast iteration since it avoids queue wait times and uses
-    the pre-installed compilers and MPI in the container.
+    Pass container=<session_name> to compile inside a crocontainer session, using
+    its compilers and MPI with no queue wait. Only for cases made for the
+    container's machine (ubuntu-latest); a host case (machine=derecho) is
+    refused -- bundle it with bundle_case (CrocoDash MCP) and use
+    run_case_in_container, which forks, builds and runs it in the container.
 
     On Derecho without a container this can take 10–30 minutes in a batch job.
-    Inside crocontainer it runs interactively and returns immediately on completion.
     """
     args = []
     if sharedlib_only:
@@ -81,12 +99,11 @@ def case_submit(
     """
     Submit a CESM case (./case.submit).
 
-    Pass container=<session_name> to run inside a crocontainer session.
-    When using a container, also pass no_batch=True — the container runs interactively
-    and does not have access to PBS/slurm, so batch submission will fail.
-
-    container + no_batch=True is the fast-iteration path: model runs synchronously
-    inside the container and returns output to this session with no queue wait.
+    Pass container=<session_name> to run inside a crocontainer session, for a
+    case made for the container's machine (ubuntu-latest) -- e.g. resubmitting
+    the /workspace/case run_case_in_container built. Also pass no_batch=True:
+    the container has no PBS/slurm. Host cases are refused; use bundle_case
+    (CrocoDash MCP) → run_case_in_container for them.
     """
     args = []
     if no_batch:

@@ -7,24 +7,39 @@ Supports two runtimes:
                  work identically inside the container.
   - podman     — used on laptops / local Linux. Uses the ghcr.io registry image directly.
 
-Typical session (Derecho):
+Typical session (Derecho), for a case made on the host with CrocoDash:
+    bundle_case(caseroot, output_dir)              (CrocoDash MCP)
     start_container(scratch_dir="~/scratch/croc_scratch", name="croc")
-    → container_exec("croc", "~/croc_cases/mycase", "./case.build")
-    → container_exec("croc", "~/croc_cases/mycase", "./case.submit --no-batch")
+    → run_case_in_container("croc", "<output_dir>/<case>_case_bundle")
     → stop_container("croc")
+
+The container only runs cases for its own CIME machine (ubuntu-latest), so a
+host case (machine=derecho) can't be built or run in it directly;
+run_case_in_container forks the bundle for ubuntu-latest inside the container.
 """
 
 import os
+import shlex
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
+# Apptainer sandboxes are built from the amd64 tag (Derecho); Podman pulls the
+# multi-arch manifest so Apple Silicon gets the arm64 image (crocontainer README).
 CONTAINER_IMAGE = "ghcr.io/crocodile-cesm/crocontainer:latest-amd64"
+PODMAN_IMAGE = "ghcr.io/crocodile-cesm/crocontainer:latest"
 DERECHO_INPUTDATA = "/glade/campaign/cesm/cesmdata/inputdata"
 DERECHO_SCRATCH_ROOT = f"/glade/derecho/scratch/{os.environ.get('USER', 'unknown')}"
 
 # Apptainer sandbox default location (built once from the image)
 DEFAULT_SANDBOX = Path(DERECHO_SCRATCH_ROOT) / "crocontainer_sandbox"
+
+# CIME machines crocontainer builds and runs: its Dockerfile sets
+# CIME_MACHINE=ubuntu-latest and run_case.sh forks bundles with
+# --machine ubuntu-latest. A case made for another machine (derecho, casper)
+# needs that machine's modules and compilers, which the container lacks.
+CONTAINER_MACHINES = ("ubuntu-latest",)
 
 # Required env vars for OpenMPI inside the container
 OMPI_ENV = ["OMPI_CC=gcc", "OMPI_FC=gfortran", "OMPI_CXX=g++"]
@@ -72,44 +87,92 @@ def _resolve_runtime(runtime: str) -> str:
     return runtime
 
 
-def build_sandbox(sandbox_dir: str = "", queue_walltime: str = "03:00:00") -> str:
+def build_sandbox(
+    sandbox_dir: str = "",
+    queue_walltime: str = "03:00:00",
+    rebuild: bool = False,
+    queue: str = "develop@desched1",
+    account: str = "",
+    dry_run: bool = False,
+) -> str:
     """
     Build the Apptainer writable sandbox from the crocontainer registry image.
 
     This is a one-time setup step required on Derecho before start_container can be used.
-    Takes ~1 hour on a compute node. Submits via qcmd if queue_walltime is set.
+    The build takes ~1 hour, so this writes a PBS script, qsubs it and returns the
+    job id and log path straight away; the sandbox is ready when the job ends.
 
-    sandbox_dir: where to create the sandbox (default: ~/scratch/crocontainer_sandbox).
+    sandbox_dir: where to create the sandbox (default: /glade/derecho/scratch/$USER/crocontainer_sandbox).
     queue_walltime: PBS walltime for the build job (default 3h).
+    rebuild: if the sandbox exists, move it aside to <sandbox_dir>.old-<timestamp>
+        (never deleted) and build a fresh one. Stop container sessions first.
+    queue: PBS queue (default develop@desched1: Derecho's shared develop queue,
+        which qcmd uses there; the @desched1 server suffix also works from Casper).
+    account: PBS project code (default: $PBS_ACCOUNT).
+    dry_run: return the PBS script and qsub command without moving, writing or
+        submitting anything.
     """
     sandbox = Path(sandbox_dir).expanduser() if sandbox_dir else DEFAULT_SANDBOX
-    if sandbox.exists():
-        return f"Sandbox already exists at {sandbox}\nDelete it first if you want to rebuild."
+    if sandbox.exists() and not rebuild:
+        return (
+            f"Sandbox already exists at {sandbox}\n"
+            "Pass rebuild=True to move it aside and build a fresh one."
+        )
 
-    tmp = Path(DERECHO_SCRATCH_ROOT) / "crocontainer" / "tmp"
-    cache = Path(DERECHO_SCRATCH_ROOT) / "crocontainer" / "cache"
-    tmp.mkdir(parents=True, exist_ok=True)
-    cache.mkdir(parents=True, exist_ok=True)
+    account = account or os.environ.get("PBS_ACCOUNT", "")
+    if not account:
+        return "ERROR: no PBS account -- pass account= or set PBS_ACCOUNT"
 
-    env = os.environ.copy()
-    env["APPTAINER_TMPDIR"] = str(tmp)
-    env["APPTAINER_CACHEDIR"] = str(cache)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    work = Path(DERECHO_SCRATCH_ROOT) / "crocontainer"
+    script = work / f"build_sandbox.{stamp}.pbs"
+    log = work / f"build_sandbox.{stamp}.log"
+    backup = sandbox.with_name(f"{sandbox.name}.old-{stamp}")
+    q = shlex.quote
+    script_text = f"""#!/bin/bash -l
+#PBS -N croc_sandbox
+#PBS -A {account}
+#PBS -q {queue}
+#PBS -l select=1:ncpus=32:mem=55GB
+#PBS -l walltime={queue_walltime or "03:00:00"}
+#PBS -j oe
+#PBS -o {log}
+# Written by cesm-runner MCP build_sandbox (crocontainer README's sandbox build).
+module load apptainer
+set -euo pipefail
+export APPTAINER_TMPDIR={q(str(work / "tmp"))}
+export APPTAINER_CACHEDIR={q(str(work / "cache"))}
+mkdir -p "$APPTAINER_TMPDIR" "$APPTAINER_CACHEDIR"
+apptainer build --sandbox {q(str(sandbox))} docker://{CONTAINER_IMAGE}
+"""
+    cmd = ["qsub", str(script)]
+    move = f"Move: {sandbox} -> {backup}\n" if sandbox.exists() else ""
 
-    build_cmd = [
-        "apptainer", "build", "--sandbox", str(sandbox),
-        f"docker://{CONTAINER_IMAGE}",
-    ]
+    if dry_run:
+        return (
+            f"DRY RUN -- nothing moved, written or submitted.\n{move}"
+            f"Script: {script}\nCommand: {shlex.join(cmd)}\n\n{script_text}"
+        )
+    if not shutil.which("qsub"):
+        return "ERROR: qsub not found -- run on an NCAR login node (Derecho or Casper)"
 
-    if queue_walltime:
-        cmd = ["qcmd", "-l", f"walltime={queue_walltime}", "--"] + build_cmd
-    else:
-        cmd = build_cmd
-
-    result = subprocess.run(cmd, capture_output=True, text=True, env=env)
-    output = result.stdout + result.stderr
+    work.mkdir(parents=True, exist_ok=True)
+    script.write_text(script_text)
+    if move:
+        sandbox.rename(backup)
+    result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
-        return f"FAILED (returncode={result.returncode}):\n{output}"
-    return f"Sandbox built at {sandbox}\n\n{output.strip()}"
+        if move:
+            backup.rename(sandbox)  # put the old sandbox back
+        return (
+            f"FAILED submitting (returncode={result.returncode}):\n"
+            f"{result.stdout}{result.stderr}\nScript: {script}"
+        )
+    return (
+        f"Submitted sandbox build job {result.stdout.strip()} ({queue}, account {account})\n"
+        f"{move}Sandbox: {sandbox}\nLog: {log}\n"
+        f"Script: {script}"
+    )
 
 
 def start_container(
@@ -129,7 +192,7 @@ def start_container(
       - /glade is bind-mounted transparently so all host paths work inside container.
 
     On local (Podman):
-      - sandbox_or_image: container image name (default: ghcr.io/... crocontainer).
+      - sandbox_or_image: container image name (default: ghcr.io/crocodile-cesm/crocontainer:latest).
       - inputdata_dir: required — path to pre-downloaded CESM inputdata.
 
     scratch_dir: host directory for CESM output (bound to /root/cesm/scratch inside).
@@ -165,7 +228,7 @@ def start_container(
         cmd += [str(sandbox), name]
 
     elif rt == "podman":
-        image = sandbox_or_image or CONTAINER_IMAGE
+        image = sandbox_or_image or PODMAN_IMAGE
         if not inputdata_dir:
             return "ERROR: inputdata_dir is required for Podman (no default on non-Derecho systems)"
         inputdata = inputdata_dir
@@ -205,6 +268,13 @@ def container_exec(name: str, case_dir: str, command: str, runtime: str = "auto"
     shell_cmd = f"cd {case} && {command}"
 
     if rt == "apptainer":
+        # Apptainer passes the host environment through, so the server's own
+        # ESMFMKFILE (a host conda ESMF, visible via the /glade bind) would win
+        # over the container's ESMF. Re-point it, as run_case.sh does.
+        shell_cmd = (
+            '[ -n "$ESMF_INSTALL_PREFIX" ] && export ESMFMKFILE=$(find '
+            '"$ESMF_INSTALL_PREFIX/lib" -name esmf.mk | head -1); ' + shell_cmd
+        )
         # Unset NCAR_HOST so CESM machine detection works correctly inside the container
         # (NCAR_HOST=casper on the host would cause a machine mismatch for derecho cases).
         cmd = ["apptainer", "exec", "--env", "NCAR_HOST=", f"instance://{name}", "bash", "-c", shell_cmd]
@@ -262,10 +332,12 @@ def run_case_in_container(
     executes /workspace/run_case.sh, which performs the full lifecycle:
 
     Step 1 — Case creation (one of three modes, checked in order):
-      a. YAML mode:   if /workspace/case.yaml exists → `crocodash create --config case.yaml`
-      b. Script mode: if /workspace/case_setup.py exists → `python case_setup.py`
-      c. Bundle mode: otherwise → `python create_case_from_bundle.py`
-                      (uses ForkCrocoDashBundle to recreate the case for machine=ubuntu-latest)
+      a. YAML mode:   if /workspace/case_config.yaml exists →
+                      `crocodash create --config /workspace/case_config.yaml --override`
+      b. Bundle mode: if /workspace/bundle/crocodash_case.yaml exists →
+                      `crocodash fork --bundle /workspace/bundle --machine ubuntu-latest ...`
+                      (this tool copies bundle_dir to /workspace/bundle)
+      c. Demo mode:   otherwise → the built-in Panama demo case
       The created case lands at /workspace/case.
 
     Step 2 — Pre-build configuration (always applied):
@@ -291,6 +363,11 @@ def run_case_in_container(
 
     On Derecho (Apptainer): /glade is bind-mounted so the bundle copy is a
     plain shell cp from the mounted path. On laptop (Podman): uses `podman cp`.
+
+    This is the way to run a case made on the host (machine=derecho etc.) in
+    the container: the case.setup/case.build/case.submit tools refuse
+    container= for such cases, since the container only has ubuntu-latest.
+    Afterwards those tools can take container= with case_dir=/workspace/case.
 
     Prerequisites:
       - start_container must already be running (use start_container first)
@@ -318,6 +395,12 @@ def run_case_in_container(
 
     if not bundle_path.exists():
         return f"ERROR: bundle_dir does not exist: {bundle_path}"
+    # Without it run_case.sh silently falls back to the built-in Panama demo case
+    if not (bundle_path / "crocodash_case.yaml").exists():
+        return (
+            f"ERROR: {bundle_path} has no crocodash_case.yaml -- not a `crocodash bundle` "
+            "output (pass the <casename>_case_bundle/ directory bundle_case wrote)"
+        )
 
     if rt == "apptainer":
         # /glade is mounted transparently — copy bundle to /workspace/bundle/ via shell

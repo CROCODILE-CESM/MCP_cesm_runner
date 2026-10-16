@@ -14,7 +14,9 @@ Complements the [CrocoDash MCP](https://github.com/CROCODILE-CESM/MCP_CrocoDash)
 | `check_input_data(case_dir)` | Verify all required input files are staged |
 
 ### Case lifecycle
-All three accept an optional `container=<session_name>` arg to run inside a crocontainer session instead of on the host.
+All three accept an optional `container=<session_name>` arg to run inside a crocontainer session instead of on the host,
+but only for cases made for the container's CIME machine, `ubuntu-latest` (e.g. `/workspace/case` after `run_case_in_container`).
+A host case (`machine=derecho`) is refused: bundle it with `bundle_case` (CrocoDash MCP) and use `run_case_in_container`.
 
 | Tool | Purpose |
 |------|---------|
@@ -39,8 +41,9 @@ All three accept an optional `container=<session_name>` arg to run inside a croc
 ### Container management (crocontainer fast-iteration path)
 | Tool | Purpose |
 |------|---------|
-| `build_sandbox([sandbox_dir])` | One-time: build Apptainer sandbox from registry image (~1hr on Derecho) |
+| `build_sandbox([sandbox_dir, rebuild, queue, account, dry_run])` | One-time: qsub a PBS job (~1hr) that builds the Apptainer sandbox; returns the job id and log path. `rebuild=True` moves an existing sandbox to `<path>.old-<timestamp>` first; `dry_run=True` shows the script and command only |
 | `start_container(scratch_dir, [sandbox_or_image, inputdata_dir, name, runtime])` | Start a persistent container session |
+| `run_case_in_container(container, bundle_dir)` | Copy a `crocodash bundle` into the session and run `run_case.sh` (fork → build → run) |
 | `container_exec(name, case_dir, command)` | Run any command inside a running session |
 | `stop_container(name)` | Stop and clean up the session |
 | `list_containers()` | Show running sessions |
@@ -49,9 +52,12 @@ All three accept an optional `container=<session_name>` arg to run inside a croc
 
 | URI | Content |
 |-----|---------|
-| `cesm://case/{case_dir}/env` | All XML config variables |
-| `cesm://case/{case_dir}/status` | CaseStatus log |
-| `cesm://case/{case_dir}/logs` | List of run log files |
+| `cesm://case/{case_dir*}/env` | All XML config variables (same as `xmlquery(case_dir, "--listall")`) |
+| `cesm://case/{case_dir*}/status` | CaseStatus log + key config (same as `get_case_status`) |
+| `cesm://case/{case_dir*}/logs` | Log files in the case dir, its RUNDIR and `DOUT_S_ROOT/logs` |
+
+`{case_dir*}` takes the case path as-is, slashes included, e.g.
+`cesm://case//glade/u/home/<user>/croc_cases/my_case/status`.
 
 ## Setup
 
@@ -88,30 +94,31 @@ Instead of waiting in the PBS queue, run CESM interactively inside a container.
 On Derecho, the full GLADE filesystem is mounted transparently so all host paths work inside.
 
 ### One-time setup (Derecho)
+Call `build_sandbox()` via the MCP: it qsubs the build (Derecho `develop` queue, 3 h) and
+returns the job id and log path. `build_sandbox(rebuild=True)` replaces a stale sandbox,
+keeping the old one as `<path>.old-<timestamp>`. Or build it by hand:
 ```bash
 # Build the writable sandbox (~1 hr on a compute node)
-# Or call build_sandbox() via the MCP
 qcmd -l walltime=03:00:00 -- apptainer build --sandbox \
   /glade/derecho/scratch/$USER/crocontainer_sandbox \
   docker://ghcr.io/crocodile-cesm/crocontainer:latest-amd64
 ```
 
 ### Typical MCP session
+The container only builds and runs cases for its own CIME machine (`ubuntu-latest`),
+so a case made on Derecho goes in as a bundle, which `run_case.sh` forks for `ubuntu-latest`:
 ```
+bundle_case("~/croc_cases/mycase", "~/scratch/croc_bundles")      # CrocoDash MCP
+
 start_container(scratch_dir="~/scratch/croc_scratch")
   → Apptainer instance starts; /glade mounted; inputdata at /glade/campaign/cesm/cesmdata/inputdata
 
-case_setup("~/croc_cases/mycase", container="croc_session")
-case_build("~/croc_cases/mycase", container="croc_session")
-  → compiles interactively, no queue
+run_case_in_container("croc_session", "~/scratch/croc_bundles/mycase_case_bundle")
+  → forks the case to /workspace/case, builds and runs it; no queue
 
-xmlchange("~/croc_cases/mycase", "STOP_N", "3")
-case_submit("~/croc_cases/mycase", no_batch=True, container="croc_session")
-  → runs synchronously; returns output in seconds
-
-# Debugger MCP finds an error → fix → resubmit in the same conversation:
-xmlchange("~/croc_cases/mycase", "DT", "900")
-case_submit("~/croc_cases/mycase", no_batch=True, container="croc_session")
+# Debugger MCP finds an error → fix → resubmit inside the container:
+container_exec("croc_session", "/workspace/case", "./xmlchange STOP_N=3")
+case_submit("/workspace/case", no_batch=True, container="croc_session")
 
 stop_container("croc_session")
 ```
@@ -139,7 +146,7 @@ start_container(
 
 ## CESM install on Derecho
 
-Default reference install: `~/work/installs/cesm3_maddd_new`
+Default reference install: `~/work/installs/CESM_crocodash` (CESM branch `crocodash`)
 
 Cases live in: `~/croc_cases/`
 

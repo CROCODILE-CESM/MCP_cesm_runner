@@ -1,48 +1,38 @@
 """Resource handlers for cesm:// URIs."""
 
-import subprocess
-import xml.etree.ElementTree as ET
-from pathlib import Path
+from cesm_runner_mcp.tools.config import xmlquery
+from cesm_runner_mcp.tools.inspect import get_case_status
+from cesm_runner_mcp.tools.logs import log_dirs
 
-from fastmcp import FastMCP
+try:
+    from fastmcp.resources import ResourceSecurity
 
-mcp = FastMCP("cesm-runner-resources")
-
-
-@mcp.resource("cesm://case/{case_dir}/env")
-def case_env(case_dir: str) -> str:
-    """All XML configuration variables for a CESM case, merged from env_*.xml files."""
-    case = Path(case_dir).expanduser()
-    env_files = sorted(case.glob("env_*.xml"))
-    if not env_files:
-        return f"No env_*.xml files found in {case_dir}"
-
-    result = subprocess.run(
-        ["./xmlquery", "--listall"],
-        cwd=case,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout or "Could not retrieve env variables"
+    # fastmcp>=4 screens template params and rejects absolute paths by default,
+    # but case_dir *is* an absolute case path.
+    _CASE_DIR_OPTS = {"security": ResourceSecurity(exempt_params={"case_dir"})}
+except ImportError:  # older fastmcp: no screening
+    _CASE_DIR_OPTS = {}
 
 
-@mcp.resource("cesm://case/{case_dir}/status")
-def case_status_resource(case_dir: str) -> str:
-    """Full CaseStatus log for a CESM case."""
-    f = Path(case_dir).expanduser() / "CaseStatus"
-    if not f.exists():
-        return f"No CaseStatus in {case_dir}"
-    return f.read_text()
+def register_resources(mcp):
 
+    # {case_dir*} spans "/"-separated segments: cesm://case//abs/case_dir/env
+    @mcp.resource("cesm://case/{case_dir*}/env", **_CASE_DIR_OPTS)
+    def case_env(case_dir: str) -> str:
+        """All XML configuration variables for a CESM case (xmlquery --listall)."""
+        return xmlquery(case_dir, "--listall")
 
-@mcp.resource("cesm://case/{case_dir}/logs")
-def case_logs(case_dir: str) -> str:
-    """List of log files in a CESM case directory and its run/ subdirectory."""
-    case = Path(case_dir).expanduser()
-    logs = []
-    for d in [case, case / "run"]:
-        if d.exists():
+    @mcp.resource("cesm://case/{case_dir*}/status", **_CASE_DIR_OPTS)
+    def case_status_resource(case_dir: str) -> str:
+        """CaseStatus log plus key XML config (get_case_status)."""
+        return get_case_status(case_dir)
+
+    @mcp.resource("cesm://case/{case_dir*}/logs", **_CASE_DIR_OPTS)
+    def case_logs(case_dir: str) -> str:
+        """Log files in the case dir, its RUNDIR and DOUT_S_ROOT/logs."""
+        logs = []
+        for d in log_dirs(case_dir):
             for p in sorted(d.glob("*.log*")):
                 stat = p.stat()
                 logs.append(f"{p}  ({stat.st_size} bytes, mtime={stat.st_mtime:.0f})")
-    return "\n".join(logs) if logs else f"No log files found in {case_dir}"
+        return "\n".join(logs) if logs else f"No log files found for {case_dir}"

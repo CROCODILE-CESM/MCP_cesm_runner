@@ -4,12 +4,15 @@ import os
 import subprocess
 from pathlib import Path
 
+from .case_xml import case_xml_vars
+
 
 def list_cases(search_root: str, max_depth: int = 4) -> str:
     """
     Walk a directory tree and return all CESM case directories found.
 
-    A directory is identified as a CESM case if it contains a CaseStatus file.
+    A directory is identified as a CESM case if it contains env_case.xml
+    (a fresh create_newcase has no CaseStatus until its first xmlchange).
     Returns a newline-separated list of absolute paths.
     """
     root = Path(search_root).expanduser()
@@ -22,7 +25,7 @@ def list_cases(search_root: str, max_depth: int = 4) -> str:
         if depth > max_depth:
             dirnames.clear()
             continue
-        if "CaseStatus" in filenames:
+        if "env_case.xml" in filenames:
             cases.append(dirpath)
             dirnames.clear()  # don't recurse into case dirs
 
@@ -35,27 +38,30 @@ def get_case_status(case_dir: str) -> str:
     """
     Return the full build/run/submit status of a CESM case.
 
-    Reads the CaseStatus log and env_build.xml to report what steps are complete.
+    Reads the CaseStatus log and the case's env_*.xml to report what steps are complete.
     """
     case = Path(case_dir).expanduser()
+    if not (case / "env_case.xml").exists():
+        return f"ERROR: No env_case.xml found in {case_dir} — is this a CESM case?"
+
     status_file = case / "CaseStatus"
-    if not status_file.exists():
-        return f"ERROR: No CaseStatus found in {case_dir} — is this a CESM case?"
+    status_text = (
+        status_file.read_text() if status_file.exists() else "(no CaseStatus yet)\n"
+    )
 
-    status_text = status_file.read_text()
-
-    # Also try xmlquery for a quick summary of key variables
-    summary_vars = ["CASE", "COMPSET", "GRID", "MACH", "RUN_STARTDATE", "STOP_OPTION", "STOP_N"]
-    xml_lines = []
-    for var in summary_vars:
-        result = subprocess.run(
-            ["./xmlquery", var],
-            cwd=case,
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode == 0:
-            xml_lines.append(result.stdout.strip())
+    # Read the XML directly: ./xmlquery refuses to run off the case's machine
+    summary_vars = [
+        "CASE",
+        "COMPSET",
+        "GRID",
+        "MACH",
+        "RUNDIR",
+        "RUN_STARTDATE",
+        "STOP_OPTION",
+        "STOP_N",
+    ]
+    values = case_xml_vars(case_dir, summary_vars)
+    xml_lines = [f"{var}: {values[var]}" for var in summary_vars if var in values]
 
     output = "=== CaseStatus ===\n" + status_text
     if xml_lines:
@@ -71,7 +77,7 @@ def check_input_data(case_dir: str) -> str:
     This will report any missing files that need to be downloaded before the run.
     """
     case = Path(case_dir).expanduser()
-    if not (case / "CaseStatus").exists():
+    if not (case / "env_case.xml").exists():
         return f"ERROR: {case_dir} does not look like a CESM case"
 
     result = subprocess.run(
