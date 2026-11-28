@@ -137,6 +137,32 @@ start_container(
 )
 ```
 
+### One-call YAML runs (`croc_run`)
+Run a CrocoDash YAML case config (`crocodash create --config` format) end to end on a target, with no case directory needed first.
+
+| Tool | Purpose |
+|------|---------|
+| `croc_run(config_path, target, [name, force, runs_dir])` | `target="local"`: Podman + crocontainer (create → build → run). `target="derecho"`: one PBS job (`crocodash create` → `case.build` → `case.submit`) |
+| `croc_run_status(name)` | Container state, or PBS job state + pipeline stage + CaseStatus |
+| `croc_run_logs(name)` | Copy pipeline/case/component/archived logs to `<runs_dir>/<name>/logs/`, decompressed |
+| `croc_run_list()` / `croc_run_clean(name)` | List runs / remove a local run's stopped container |
+
+- **Where it runs.** On Derecho/Casper, `target="derecho"` runs directly. On a laptop it goes over SSH to `$CROC_REMOTE_HOST` (default `derecho`), which needs a ControlMaster connection (`ControlMaster auto`, `ControlPersist 8h` in `~/.ssh/config`). Run `ssh derecho` once and approve Duo. `target="local"` needs Podman and NYF inputdata (`$CROC_INPUTDATA`, default `~/cesm_nyf_inputdata`). The container can't download forcing data, so use `product_name: reference_ocean` or similar.
+- **Run records.** Each run is recorded in `<runs_dir>/<name>/` (resolved config, `run.json`, `logs/`). `runs_dir` is the tool argument, else `$CROC_RUNS_DIR`, else `~/croc_runs`.
+- **Derecho defaults.** These are read from your Derecho environment: `cesmroot` is `$HOME/work/installs/CESM_crocodash`, `project` is `$PROJECT`, and the env is `$HOME/work/conda-envs/CrocoDash`. `caseroot` and `inputdir` are always `~/croc_cases/<name>` and `~/scratch/croc_input/<name>`.
+- **Per-target overrides.** These go in the config's optional `targets:` block:
+  ```yaml
+  targets:
+    derecho:
+      case: {project: XXXX0000}
+      conda_env: /glade/work/me/conda-envs/CrocoDash
+      pbs: {queue: develop, walltime: "02:00:00", select: "1:ncpus=8:mem=32GB"}  # the create+build job
+      ntasks: 4                                     # NTASKS for all components, ROOTPE=0
+      run: {queue: develop, walltime: "00:30:00"}   # the model run's own batch request
+  ```
+  Leave `ntasks` out for real domains. Set `run` for small runs, because CESM's Derecho default (exclusive `cpu` nodes for 12 h) can queue for hours.
+- **CLI.** The same functions are available as `croc-run run|status|logs|list|clean` (installed with the package).
+
 ## Design
 
 - **Stateless**: each tool reads from the filesystem; no in-memory state
