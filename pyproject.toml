@@ -7,10 +7,11 @@ name = "cesm-runner-mcp"
 version = "0.1.0"
 description = "MCP server for driving CESM case lifecycle (setup, build, submit, monitor)"
 requires-python = ">=3.11"
-dependencies = ["fastmcp>=2.0"]
+dependencies = ["fastmcp>=2.0", "pyyaml"]
 
 [project.scripts]
 cesm-runner-mcp = "cesm_runner_mcp.server:main"
+croc-run = "cesm_runner_mcp.tools.croc_run:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["cesm_runner_mcp"]

@@ -18,6 +18,11 @@ Deployment paths (pair with CrocoDash MCP for case creation):
     start_container(inputdata_dir=...) → run_case_in_container(container, bundle_dir)
     Pulls ghcr.io/crocodile-cesm/crocontainer:latest automatically.
 
+  PATH D — one call from a CrocoDash YAML config (any machine):
+    croc_run(config, target="local"|"derecho") → croc_run_status → croc_run_logs
+    local: Podman + crocontainer. derecho: one PBS job (create → build → submit),
+    over SSH from a laptop or directly when this server runs on Derecho.
+
 run_case_in_container is the single call for PATH B and C:
   it copies the bundle → /workspace/bundle/ and runs run_case.sh end-to-end.
 """
@@ -31,6 +36,7 @@ from cesm_runner_mcp.tools.config import xmlquery, xmlchange, preview_run
 from cesm_runner_mcp.tools.logs import tail_log, get_job_status
 from cesm_runner_mcp.tools.discovery import list_compsets
 from cesm_runner_mcp.tools.container import build_sandbox, start_container, container_exec, stop_container, list_containers, run_case_in_container
+from cesm_runner_mcp.tools.croc_run import croc_run, croc_run_status, croc_run_logs, croc_run_list, croc_run_clean
 
 mcp = FastMCP("cesm-runner")
 
@@ -63,6 +69,13 @@ mcp.add_tool(run_case_in_container)
 mcp.add_tool(container_exec)
 mcp.add_tool(stop_container)
 mcp.add_tool(list_containers)
+
+# One-call YAML runs: CrocoDash config -> running case, local (Podman) or Derecho (PBS)
+mcp.add_tool(croc_run)
+mcp.add_tool(croc_run_status)
+mcp.add_tool(croc_run_logs)
+mcp.add_tool(croc_run_list)
+mcp.add_tool(croc_run_clean)
 
 register_resources(mcp)
 
