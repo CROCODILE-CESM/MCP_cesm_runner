@@ -16,7 +16,7 @@ Deployment paths (pair with CrocoDash MCP for case creation):
 
   PATH C — Laptop + container (Podman), no queue:
     start_container(inputdata_dir=...) → run_case_in_container(container, bundle_dir)
-    Pulls ghcr.io/crocodile-cesm/crocontainer:latest automatically.
+    Pulls ghcr.io/crocodile-cesm/crocodashcontainer:latest automatically.
 
 run_case_in_container is the single call for PATH B and C:
   it copies the bundle → /workspace/bundle/ and runs run_case.sh end-to-end.

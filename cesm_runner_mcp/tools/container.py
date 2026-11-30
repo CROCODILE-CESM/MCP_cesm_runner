@@ -27,8 +27,8 @@ from pathlib import Path
 
 # Apptainer sandboxes are built from the amd64 tag (Derecho); Podman pulls the
 # multi-arch manifest so Apple Silicon gets the arm64 image (CrocoDashContainer README).
-CONTAINER_IMAGE = "ghcr.io/crocodile-cesm/crocontainer:latest-amd64"
-PODMAN_IMAGE = "ghcr.io/crocodile-cesm/crocontainer:latest"
+CONTAINER_IMAGE = "ghcr.io/crocodile-cesm/crocodashcontainer:latest-amd64"
+PODMAN_IMAGE = "ghcr.io/crocodile-cesm/crocodashcontainer:latest"
 DERECHO_INPUTDATA = "/glade/campaign/cesm/cesmdata/inputdata"
 DERECHO_SCRATCH_ROOT = f"/glade/derecho/scratch/{os.environ.get('USER', 'unknown')}"
 
@@ -192,7 +192,7 @@ def start_container(
       - /glade is bind-mounted transparently so all host paths work inside container.
 
     On local (Podman):
-      - sandbox_or_image: container image name (default: ghcr.io/crocodile-cesm/crocontainer:latest).
+      - sandbox_or_image: container image name (default: ghcr.io/crocodile-cesm/crocodashcontainer:latest).
       - inputdata_dir: required — path to pre-downloaded CESM inputdata.
 
     scratch_dir: host directory for CESM output (bound to /root/cesm/scratch inside).

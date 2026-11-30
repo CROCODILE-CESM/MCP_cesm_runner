@@ -101,7 +101,7 @@ keeping the old one as `<path>.old-<timestamp>`. Or build it by hand:
 # Build the writable sandbox (~1 hr on a compute node)
 qcmd -l walltime=03:00:00 -- apptainer build --sandbox \
   /glade/derecho/scratch/$USER/crocontainer_sandbox \
-  docker://ghcr.io/crocodile-cesm/crocontainer:latest-amd64
+  docker://ghcr.io/crocodile-cesm/crocodashcontainer:latest-amd64
 ```
 
 ### Typical MCP session
@@ -131,7 +131,7 @@ CESM inputdata is mounted directly from GLADE — no downloading required:
 ```
 start_container(
   scratch_dir="./scratch",
-  sandbox_or_image="ghcr.io/crocodile-cesm/crocontainer:latest",
+  sandbox_or_image="ghcr.io/crocodile-cesm/crocodashcontainer:latest",
   inputdata_dir="./cesm_nyf_inputdata",   # pre-downloaded NYF data
   runtime="podman"
 )
