@@ -14,7 +14,7 @@ Complements the [CrocoDash MCP](https://github.com/CROCODILE-CESM/MCP_CrocoDash)
 | `check_input_data(case_dir)` | Verify all required input files are staged |
 
 ### Case lifecycle
-All three accept an optional `container=<session_name>` arg to run inside a crocontainer session instead of on the host,
+All three accept an optional `container=<session_name>` arg to run inside a CrocoDashContainer session instead of on the host,
 but only for cases made for the container's CIME machine, `ubuntu-latest` (e.g. `/workspace/case` after `run_case_in_container`).
 A host case (`machine=derecho`) is refused: bundle it with `bundle_case` (CrocoDash MCP) and use `run_case_in_container`.
 
@@ -38,7 +38,7 @@ A host case (`machine=derecho`) is refused: bundle it with `bundle_case` (CrocoD
 | `get_job_status(case_dir)` | Check PBS/slurm queue for this case's job |
 | `list_compsets(cesmroot, filter)` | List available compsets in a CESM install |
 
-### Container management (crocontainer fast-iteration path)
+### Container management (CrocoDashContainer fast-iteration path)
 | Tool | Purpose |
 |------|---------|
 | `build_sandbox([sandbox_dir, rebuild, queue, account, dry_run])` | One-time: qsub a PBS job (~1hr) that builds the Apptainer sandbox; returns the job id and log path. `rebuild=True` moves an existing sandbox to `<path>.old-<timestamp>` first; `dry_run=True` shows the script and command only |
@@ -88,7 +88,7 @@ Wire up to Claude Code by adding to `.mcp.json`:
 }
 ```
 
-## Fast iteration with crocontainer
+## Fast iteration with CrocoDashContainer
 
 Instead of waiting in the PBS queue, run CESM interactively inside a container.
 On Derecho, the full GLADE filesystem is mounted transparently so all host paths work inside.

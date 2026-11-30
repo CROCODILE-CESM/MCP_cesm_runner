@@ -25,7 +25,7 @@ def _run_case_script(
             if mach not in CONTAINER_MACHINES:
                 return (
                     f"ERROR: {case_dir} is a case for machine '{mach}', but "
-                    f"crocontainer only runs cases for {', '.join(CONTAINER_MACHINES)}: "
+                    f"CrocoDashContainer only runs cases for {', '.join(CONTAINER_MACHINES)}: "
                     f"'{mach}' modules, compilers and Macros don't exist inside it. "
                     "Bundle the case with bundle_case (CrocoDash MCP), then run it with "
                     "run_case_in_container, which forks it for ubuntu-latest in the "
@@ -55,7 +55,7 @@ def case_setup(case_dir: str, clean: bool = False, container: str = "") -> str:
 
     Generates namelists, batch scripts, and env_mach_specific.xml.
     Pass clean=True to run './case.setup --clean'.
-    Pass container=<session_name> to run inside a crocontainer session (see
+    Pass container=<session_name> to run inside a CrocoDashContainer session (see
     start_container) -- only for cases made for the container's machine
     (ubuntu-latest), e.g. one run_case_in_container created. For a host case
     use bundle_case (CrocoDash MCP) → run_case_in_container instead.
@@ -74,7 +74,7 @@ def case_build(
     """
     Compile a CESM case (./case.build).
 
-    Pass container=<session_name> to compile inside a crocontainer session, using
+    Pass container=<session_name> to compile inside a CrocoDashContainer session, using
     its compilers and MPI with no queue wait. Only for cases made for the
     container's machine (ubuntu-latest); a host case (machine=derecho) is
     refused -- bundle it with bundle_case (CrocoDash MCP) and use
@@ -99,7 +99,7 @@ def case_submit(
     """
     Submit a CESM case (./case.submit).
 
-    Pass container=<session_name> to run inside a crocontainer session, for a
+    Pass container=<session_name> to run inside a CrocoDashContainer session, for a
     case made for the container's machine (ubuntu-latest) -- e.g. resubmitting
     the /workspace/case run_case_in_container built. Also pass no_batch=True:
     the container has no PBS/slurm. Host cases are refused; use bundle_case

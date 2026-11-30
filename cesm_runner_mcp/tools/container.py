@@ -1,5 +1,5 @@
 """
-Container management tools for interactive CESM runs via crocontainer.
+Container management tools for interactive CESM runs via CrocoDashContainer.
 
 Supports two runtimes:
   - apptainer  — used on HPC systems (Derecho). Requires a pre-built writable sandbox.
@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 # Apptainer sandboxes are built from the amd64 tag (Derecho); Podman pulls the
-# multi-arch manifest so Apple Silicon gets the arm64 image (crocontainer README).
+# multi-arch manifest so Apple Silicon gets the arm64 image (CrocoDashContainer README).
 CONTAINER_IMAGE = "ghcr.io/crocodile-cesm/crocontainer:latest-amd64"
 PODMAN_IMAGE = "ghcr.io/crocodile-cesm/crocontainer:latest"
 DERECHO_INPUTDATA = "/glade/campaign/cesm/cesmdata/inputdata"
@@ -35,7 +35,7 @@ DERECHO_SCRATCH_ROOT = f"/glade/derecho/scratch/{os.environ.get('USER', 'unknown
 # Apptainer sandbox default location (built once from the image)
 DEFAULT_SANDBOX = Path(DERECHO_SCRATCH_ROOT) / "crocontainer_sandbox"
 
-# CIME machines crocontainer builds and runs: its Dockerfile sets
+# CIME machines CrocoDashContainer builds and runs: its Dockerfile sets
 # CIME_MACHINE=ubuntu-latest and run_case.sh forks bundles with
 # --machine ubuntu-latest. A case made for another machine (derecho, casper)
 # needs that machine's modules and compilers, which the container lacks.
@@ -96,7 +96,7 @@ def build_sandbox(
     dry_run: bool = False,
 ) -> str:
     """
-    Build the Apptainer writable sandbox from the crocontainer registry image.
+    Build the Apptainer writable sandbox from the CrocoDashContainer registry image.
 
     This is a one-time setup step required on Derecho before start_container can be used.
     The build takes ~1 hour, so this writes a PBS script, qsubs it and returns the
@@ -137,7 +137,7 @@ def build_sandbox(
 #PBS -l walltime={queue_walltime or "03:00:00"}
 #PBS -j oe
 #PBS -o {log}
-# Written by cesm-runner MCP build_sandbox (crocontainer README's sandbox build).
+# Written by cesm-runner MCP build_sandbox (CrocoDashContainer README's sandbox build).
 module load apptainer
 set -euo pipefail
 export APPTAINER_TMPDIR={q(str(work / "tmp"))}
@@ -434,7 +434,7 @@ def run_case_in_container(
 
 def list_containers(runtime: str = "auto") -> str:
     """
-    List running crocontainer sessions.
+    List running CrocoDashContainer sessions.
 
     Shows active Apptainer instances or Podman containers by name.
     """

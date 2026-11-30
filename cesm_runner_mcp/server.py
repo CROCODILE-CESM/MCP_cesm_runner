@@ -39,7 +39,7 @@ mcp.add_tool(list_cases)
 mcp.add_tool(get_case_status)
 mcp.add_tool(check_input_data)
 
-# Case lifecycle (support optional container= arg for crocontainer sessions)
+# Case lifecycle (support optional container= arg for CrocoDashContainer sessions)
 mcp.add_tool(case_setup)
 mcp.add_tool(case_build)
 mcp.add_tool(case_submit)
@@ -56,7 +56,7 @@ mcp.add_tool(get_job_status)
 # Discovery
 mcp.add_tool(list_compsets)
 
-# Container management (crocontainer fast-iteration path)
+# Container management (CrocoDashContainer fast-iteration path)
 mcp.add_tool(build_sandbox)
 mcp.add_tool(start_container)
 mcp.add_tool(run_case_in_container)
